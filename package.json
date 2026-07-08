@@ -1,0 +1,22 @@
+{
+  "name": "ui-state-determinism-experiment",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "collect": "tsx src/collect-observations.ts",
+    "analyze": "python analysis/factor_analysis.py"
+  },
+  "dependencies": {
+    "@reduxjs/toolkit": "latest",
+    "effector": "latest",
+    "mobx": "latest",
+    "zustand": "latest"
+  },
+  "devDependencies": {
+    "@types/node": "latest",
+    "tsx": "latest",
+    "typescript": "latest"
+  }
+}
