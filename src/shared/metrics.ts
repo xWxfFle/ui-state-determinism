@@ -225,7 +225,7 @@ function measureProfile(
     update_order_predictability_score: scoreUpdateOrder(
       source,
       shape,
-      terminal,
+      traceCounts,
       staleResponseApplied,
       invariantPassed,
     ),
@@ -358,17 +358,30 @@ function scoreEffectIsolation(
 function scoreUpdateOrder(
   source: SourceMetrics,
   shape: ScenarioShape,
-  terminal: boolean,
+  traceCounts: Record<TraceEntry['kind'], number>,
   staleResponseApplied: 0 | 1,
   invariantPassed: boolean,
 ): number {
-  if (staleResponseApplied || !invariantPassed) {
+  // Order predictability is scored from race/stale signals and guards only —
+  // not from terminal/replay used by state reproducibility (avoids r ≈ 1).
+  if (staleResponseApplied) {
     return 0;
   }
 
-  return clampScore(
-    Number(terminal) + Number(source.guardPoints > 0) + Number(!shape.needsAsyncGuard || source.guardPoints > 1),
-  );
+  if (!shape.needsAsyncGuard && shape.effectCount === 0) {
+    return clampScore(3 - Number(!invariantPassed));
+  }
+
+  const hasRuntimeGuard = traceCounts.guard > 0;
+  const hasStaticGuard = source.guardPoints > 0;
+  const hasStrongGuard = source.guardPoints > 1 || (hasStaticGuard && hasRuntimeGuard);
+
+  let score = Number(hasStaticGuard) + Number(hasRuntimeGuard) + Number(hasStrongGuard);
+  if (!invariantPassed) {
+    score -= 1;
+  }
+
+  return clampScore(score);
 }
 
 function scoreToolObservability(

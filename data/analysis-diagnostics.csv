@@ -1,2 +1,2 @@
 observations,features_used,dropped_constant_features,dropped_msa_features,kmo_overall,bartlett_chi_square,bartlett_df,bartlett_p_value
-240,13,,,0.7045197853881611,8428.20761748856,78,0.0
+240,13,,,0.7540061504155436,3306.4624755108616,78,0.0
