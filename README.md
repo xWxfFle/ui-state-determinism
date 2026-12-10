@@ -35,9 +35,14 @@
 - `data/feature-correlation.csv` - корреляционная матрица 13 признаков PCA/EFA;
 - `data/feature-msa.csv` - индивидуальные MSA признаков;
 - `data/analysis-diagnostics.csv` - KMO и критерий Бартлетта;
-- `data/pca-eigenvalues.csv` - собственные значения PCA;
+- `data/pca-eigenvalues.csv` - собственные значения PCA и пороги Хорна;
 - `data/factor-loadings.csv` - факторные нагрузки после varimax-вращения;
+- `data/factor-scores.csv` - регрессионные факторные скоры;
+- `data/profiles-reference.csv` - профили baseline на эталоне (поиск, сохранение, уход);
+- `data/ordinal-spearman-check.csv` - сверка Pearson / Spearman на порядковых шкалах;
 - `data/robustness-diagnostics.csv` - проверка устойчивости на подвыборках.
+
+Число факторов выбирается параллельным анализом Хорна (среднее λ случайных матриц), не правилом Кайзера.
 
 ## Окружение последнего прогона
 

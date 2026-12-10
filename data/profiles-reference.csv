@@ -1,0 +1,5 @@
+library,variant,scenarios,n_rows,factor_1,factor_2
+effector,baseline,"load-list,save-form,reset-on-navigation",3,0.624341207155879,0.4196734321769459
+mobx,baseline,"load-list,save-form,reset-on-navigation",3,0.3978582654307381,-0.7669003639386337
+redux-toolkit,baseline,"load-list,save-form,reset-on-navigation",3,0.5155122255357921,-0.03394464278783014
+zustand,baseline,"load-list,save-form,reset-on-navigation",3,0.5558385746922254,-0.6859578913713614

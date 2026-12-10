@@ -1,2 +1,2 @@
-observations,features_used,dropped_constant_features,dropped_msa_features,kmo_overall,bartlett_chi_square,bartlett_df,bartlett_p_value
-240,12,serializability_score,,0.6889945189179739,2745.9957760506422,66,0.0
+observations,features_used,dropped_constant_features,dropped_msa_features,kmo_overall,bartlett_chi_square,bartlett_df,bartlett_p_value,kaiser_factors,horn_mean_factors,horn_p95_factors,selected_factors,selected_rule
+240,12,serializability_score,,0.6889945189179739,2745.9957760506422,66,0.0,4,2,2,2,horn_mean
