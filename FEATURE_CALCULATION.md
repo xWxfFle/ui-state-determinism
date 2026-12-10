@@ -26,8 +26,8 @@
 | `changed_files_count` | `estimateChangedFiles()` | Приближённая оценка локальности по форме сценария (есть ли эффект). Метка варианта не входит. |
 | `changed_lines_count` | `estimateChangedLines()` | Приближённый объём: длина трассы, размер исходного файла модели и число операций сценария. Метка варианта не входит. |
 | `mutation_points_count` | `traceCounts.state + ceil(source.mutationPoints / 4)` | Число наблюдаемых и статически найденных точек мутации состояния. Метка варианта не входит. |
-| `effect_points_count` | `traceCounts.effect + source.effectPoints` | Число наблюдаемых и статически найденных точек побочных эффектов. |
-| `trace_steps_to_root_cause` | `trace.length` | Длина трассы, по которой можно восстановить причину. |
+| `effect_points_count` | `traceCounts.effect + ceil(source.effectPoints / 6)` | Число наблюдаемых и статически найденных точек побочных эффектов. |
+| `trace_steps_to_root_cause` | `max(1, trace.length)` | Длина трассы, по которой можно восстановить причину. |
 
 ## Вспомогательные признаки
 
