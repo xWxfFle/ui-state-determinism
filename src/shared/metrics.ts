@@ -193,13 +193,13 @@ function measureProfile(
   invariantPassed: boolean,
 ): MeasuredProfile {
   const shape = shapeForVariant(scenarioShapes[scenario], variant);
+  const volumeShape = scenarioShapes[scenario];
   const traceCounts = countTraceKinds(trace);
   const serializable = isSerializableState(state);
   const terminal = !state.loading && !state.saving;
-  const variantWeight = variantComplexity(variant);
   const mutationPointsCount = Math.max(
     1,
-    traceCounts.state + Math.ceil(source.mutationPoints / 4) + variantWeight,
+    traceCounts.state + Math.ceil(source.mutationPoints / 4),
   );
   const effectPointsCount = Math.max(
     0,
@@ -220,8 +220,8 @@ function measureProfile(
       replayPassed,
       invariantPassed,
     ),
-    serializability_score: serializable ? clampScore(3 - Number(variant === 'defect')) : 0,
-    effect_isolation_score: scoreEffectIsolation(source, shape, variant, invariantPassed),
+    serializability_score: serializable ? 3 : 0,
+    effect_isolation_score: scoreEffectIsolation(source, shape, invariantPassed),
     update_order_predictability_score: scoreUpdateOrder(
       source,
       shape,
@@ -243,8 +243,8 @@ function measureProfile(
       replayPassed,
       invariantPassed,
     ),
-    changed_files_count: estimateChangedFiles(shape, variant),
-    changed_lines_count: estimateChangedLines(trace.length, source, shape, variant),
+    changed_files_count: estimateChangedFiles(volumeShape),
+    changed_lines_count: estimateChangedLines(trace.length, source, volumeShape),
     mutation_points_count: mutationPointsCount,
     effect_points_count: effectPointsCount,
   };
@@ -342,16 +342,14 @@ function scoreStateReproducibility(
 function scoreEffectIsolation(
   source: SourceMetrics,
   shape: ScenarioShape,
-  variant: ScenarioVariant,
   invariantPassed: boolean,
 ): number {
   if (shape.effectCount === 0) {
-    return clampScore(3 - Number(variant === 'defect' && !invariantPassed));
+    return clampScore(3 - Number(!invariantPassed));
   }
 
   return clampScore(
-    scoreByRatio(source.isolatedEffectPoints, shape.effectCount) -
-      Number(variant === 'defect' && !invariantPassed),
+    scoreByRatio(source.isolatedEffectPoints, shape.effectCount) - Number(!invariantPassed),
   );
 }
 
@@ -431,24 +429,17 @@ function scoreAsyncDeterminism(
   );
 }
 
-function estimateChangedFiles(shape: ScenarioShape, variant: ScenarioVariant): number {
-  return (
-    1 +
-    Number(shape.effectCount > 0) +
-    Number(variant !== 'baseline' && shape.touchedOperations > 3) +
-    Number(variant === 'stress')
-  );
+function estimateChangedFiles(shape: ScenarioShape): number {
+  return 1 + Number(shape.effectCount > 0);
 }
 
 function estimateChangedLines(
   traceLength: number,
   source: SourceMetrics,
   shape: ScenarioShape,
-  variant: ScenarioVariant,
 ): number {
   const sourceFootprint = Math.ceil(source.lineCount / 12);
-  const variantFootprint = variantComplexity(variant) * shape.touchedOperations;
-  return Math.max(1, traceLength + sourceFootprint + shape.touchedOperations + variantFootprint);
+  return Math.max(1, traceLength + sourceFootprint + shape.touchedOperations);
 }
 
 function scenarioInvariantPassed(
@@ -456,10 +447,6 @@ function scenarioInvariantPassed(
   scenario: ScenarioId,
   variant: ScenarioVariant,
 ): boolean {
-  if (variant !== 'defect') {
-    return true;
-  }
-
   if (scenario === 'request-cancel') {
     return state.activeRequestId === null && state.lastAppliedRequestId === null;
   }
@@ -482,6 +469,9 @@ function scenarioInvariantPassed(
   }
 
   if (scenario === 'navigation-race-diagnostics') {
+    if (variant === 'stress') {
+      return state.query === 'gamma' && state.results.length > 0 && state.error === null;
+    }
     return state.query === '' && state.results.length === 0 && state.activeRequestId === null;
   }
 
@@ -490,12 +480,11 @@ function scenarioInvariantPassed(
   }
 
   if (scenario === 'complex-diagnostic-chain') {
-    return (
-      state.error === null &&
-      state.notice === 'saved' &&
-      state.selectedId !== null &&
-      state.results.some((item) => item.id === state.selectedId)
-    );
+    const savedClean = state.error === null && state.notice === 'saved' && state.selectedId !== null;
+    if (variant === 'stress') {
+      return savedClean;
+    }
+    return savedClean && state.results.some((item) => item.id === state.selectedId);
   }
 
   if (scenario === 'save-form' || scenario === 'reload-after-save') {
@@ -529,7 +518,7 @@ function variantComplexity(variant: ScenarioVariant): number {
     case 'stress':
       return 2;
     case 'defect':
-      return 2;
+      return 0;
   }
 }
 

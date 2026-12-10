@@ -4,7 +4,7 @@
 
 В сырой матрице 15 полей: 8 оценочных по шкале 0-3, 5 количественных и 2 вспомогательных. В PCA/EFA входят 13; `stale_response_applied` и `replay_passed` в факторизацию не подаются.
 
-Источники на строку наблюдения: трасса сценария; финальное состояние модели; статический анализ исходного файла модели.
+Источники на строку наблюдения: трасса сценария; финальное состояние модели; статический анализ исходного файла модели. Инвариант сценария проверяется по финальному состоянию на любом варианте, в том числе на `baseline`. Метка `defect` в правила расчёта не входит.
 
 ## Оценочные признаки 0-3
 
@@ -13,8 +13,8 @@
 | `mutation_traceability_score` | `scoreMutationTraceability()` | Учитывает наличие event-записи, state-записи и достаточного числа `trace.add(...)` в коде. 0 - нет наблюдаемой связи события и мутации; 3 - событие, изменение состояния и трассировка представлены явно. |
 | `dependency_explicitness_score` | `scoreDependencyExplicitness()` | Учитывает явные dependency-паттерны в коде, guard для async-сценариев и runtime-связь через state trace. При нарушении инварианта начисляется штраф. |
 | `state_reproducibility_score` | `scoreStateReproducibility()` | Складывает сериализуемость состояния, terminal state, replay-прохождение и штраф за нарушение инварианта. |
-| `serializability_score` | Проверка `JSON.stringify(state)` | 3 - состояние сериализуемо в штатном варианте; defect-вариант получает штраф; 0 - сериализация невозможна. |
-| `effect_isolation_score` | `scoreEffectIsolation()` | Учитывает изолированные effect-паттерны: `createAsyncThunk`, `createEffect`, `runInAction`, async actions. При дефектном нарушении инварианта начисляется штраф. |
+| `serializability_score` | Проверка `JSON.stringify(state)` | 3 - состояние сериализуемо; 0 - сериализация невозможна. Метка варианта в правило не входит. |
+| `effect_isolation_score` | `scoreEffectIsolation()` | Учитывает изолированные effect-паттерны: `createAsyncThunk`, `createEffect`, `runInAction`, async actions. Штраф только при нарушении инварианта сценария, без чтения метки варианта. |
 | `update_order_predictability_score` | `scoreUpdateOrder()` | Оценивает защиту порядка обновлений по stale response и guard-сигналам, без опоры на terminal и replay, чтобы не дублировать воспроизводимость состояния. |
 | `tool_observability_score` | `scoreToolObservability()` | Сравнивает ожидаемые и фактически наблюдаемые типы сигналов event, effect, guard, state, а также наличие source trace points. |
 | `async_determinism_score` | `scoreAsyncDeterminism()` | Для async-сценариев учитывает terminal state, replay-прохождение и guard-защиту. При stale response или нарушенном инварианте значение равно 0. |
@@ -23,8 +23,8 @@
 
 | Признак | Кодовая логика | Смысл |
 |---------|----------------|-------|
-| `changed_files_count` | `estimateChangedFiles()` | Приближённая оценка локальности изменения по форме сценария и варианту. |
-| `changed_lines_count` | `estimateChangedLines()` | Приближённый объём реализации: длина трассы, размер исходного файла и сложность сценария. |
+| `changed_files_count` | `estimateChangedFiles()` | Приближённая оценка локальности по форме сценария (есть ли эффект). Метка варианта не входит. |
+| `changed_lines_count` | `estimateChangedLines()` | Приближённый объём: длина трассы, размер исходного файла модели и число операций сценария. Метка варианта не входит. |
 | `mutation_points_count` | `traceCounts.state + source.mutationPoints + variantWeight` | Число наблюдаемых и статически найденных точек мутации состояния. |
 | `effect_points_count` | `traceCounts.effect + source.effectPoints` | Число наблюдаемых и статически найденных точек побочных эффектов. |
 | `trace_steps_to_root_cause` | `trace.length` | Длина трассы, по которой можно восстановить причину. |
@@ -73,7 +73,7 @@
 |---------|--------|------------|
 | 0 | `async_determinism_score = 0` в defect-варианте | Активный запрос не отменён, результат применён, инвариант нарушен, `replay_passed = 0`. |
 | 1 | `tool_observability_score = 1` в defect-варианте | Есть базовые trace-сигналы event, state и effect, но нет guard-сигнала отмены или игнорирования ответа. |
-| 2 | `serializability_score = 2` в defect-варианте | Состояние сериализуемо, однако дефект снижает оценку относительно baseline. |
+| 2 | `tool_observability_score = 2` на сценарии с эффектом без guard | Часть ожидаемых сигналов трассы есть, полного покрытия нет. |
 | 3 | `state_reproducibility_score = 3` в baseline-варианте | Состояние сериализуемо, терминально и replay-инвариант пройден. |
 
 Шкала 0-3 задана правилами этого пилотного стенда. На другие проекты её не следует переносить без повторной проверки.

@@ -1,114 +1,155 @@
 import { makeAutoObservable, runInAction } from 'mobx';
-import { FakeApi } from '../shared/fake-api.js';
+import { FakeApi, isAbortError } from '../shared/fake-api.js';
 import { createInitialState } from '../shared/fixtures.js';
 import { TraceLog } from '../shared/trace.js';
-import type { ModelAdapter, UiState } from '../shared/types.js';
+import type { Entity, ModelAdapter, UiState } from '../shared/types.js';
 
 type LoadOptions = Parameters<ModelAdapter['loadList']>[0];
 type SaveOptions = Parameters<ModelAdapter['saveDraft']>[0];
 
 class MobxEntityPage {
-  state = createInitialState();
+  query = '';
+  results: Entity[] = [];
+  selectedId: string | null = null;
+  draftTitle = '';
+  loading = false;
+  saving = false;
+  error: string | null = null;
+  lastAppliedRequestId: string | null = null;
+  activeRequestId: string | null = null;
+  notice: string | null = null;
+
+  private searchAbort: AbortController | null = null;
 
   constructor(
     private readonly api: FakeApi,
     private readonly trace: TraceLog,
   ) {
-    makeAutoObservable<MobxEntityPage, 'api' | 'trace'>(
+    makeAutoObservable<MobxEntityPage, 'api' | 'trace' | 'searchAbort'>(
       this,
-      { api: false, trace: false },
+      { api: false, trace: false, searchAbort: false },
       { autoBind: true },
     );
   }
 
   get visibleCount(): number {
-    return this.state.results.length;
+    return this.results.length;
+  }
+
+  snapshot(): UiState {
+    return {
+      query: this.query,
+      results: this.results,
+      selectedId: this.selectedId,
+      draftTitle: this.draftTitle,
+      loading: this.loading,
+      saving: this.saving,
+      error: this.error,
+      lastAppliedRequestId: this.lastAppliedRequestId,
+      activeRequestId: this.activeRequestId,
+      notice: this.notice,
+    };
   }
 
   reset(): void {
-    this.state = createInitialState();
+    this.searchAbort?.abort();
+    this.searchAbort = null;
+    Object.assign(this, createInitialState());
   }
 
   setQuery(query: string): void {
     this.trace.add('event', 'queryChanged', { query });
-    this.state.query = query;
+    this.query = query;
     this.trace.add('state', 'query updated', { query });
   }
 
   async loadList(options: LoadOptions = {}): Promise<void> {
+    this.searchAbort?.abort();
+    const abort = new AbortController();
+    this.searchAbort = abort;
     const requestId = options.requestId ?? `mobx-${Date.now()}`;
     this.trace.add('effect', 'search requested', { requestId });
-    this.state.loading = true;
-    this.state.error = null;
-    this.state.activeRequestId = requestId;
+    this.loading = true;
+    this.error = null;
+    this.activeRequestId = requestId;
 
     try {
       const result = await this.api.search({
-        query: this.state.query,
+        query: this.query,
         requestId,
         delayMs: options.delayMs,
         fail: options.fail,
+        signal: abort.signal,
       });
       runInAction(() => {
-        if (this.state.activeRequestId !== result.requestId) {
+        if (this.activeRequestId !== result.requestId) {
           this.trace.add('guard', 'stale response ignored', { requestId });
           return;
         }
-        this.state.loading = false;
-        this.state.results = result.items;
-        this.state.lastAppliedRequestId = result.requestId;
+        this.loading = false;
+        this.results = result.items;
+        this.lastAppliedRequestId = result.requestId;
         this.trace.add('state', 'search result applied', { requestId });
       });
     } catch (error) {
       runInAction(() => {
-        this.state.loading = false;
-        this.state.error = (error as Error).message;
+        this.loading = false;
+        if (isAbortError(error)) {
+          this.trace.add('guard', 'stale response ignored', { requestId, reason: 'aborted' });
+          return;
+        }
+        this.error = (error as Error).message;
       });
+    } finally {
+      if (this.searchAbort === abort) {
+        this.searchAbort = null;
+      }
     }
   }
 
   selectEntity(id: string): void {
     this.trace.add('event', 'entity selected', { id });
-    this.state.selectedId = id;
-    this.state.draftTitle = this.state.results.find((item) => item.id === id)?.title ?? '';
+    this.selectedId = id;
+    this.draftTitle = this.results.find((item) => item.id === id)?.title ?? '';
   }
 
   changeDraft(title: string): void {
     this.trace.add('event', 'draft changed', { title });
-    this.state.draftTitle = title;
+    this.draftTitle = title;
   }
 
   async saveDraft(options: SaveOptions = {}): Promise<void> {
-    if (!this.state.selectedId) {
+    if (!this.selectedId) {
       return;
     }
 
-    const id = this.state.selectedId;
-    const title = this.state.draftTitle;
-    this.state.saving = true;
+    const id = this.selectedId;
+    const title = this.draftTitle;
+    this.saving = true;
+    this.error = null;
     this.trace.add('effect', 'save requested', { id });
 
     try {
       const saved = await this.api.save(id, title, options.delayMs);
       runInAction(() => {
-        this.state.saving = false;
-        this.state.notice = 'saved';
-        this.state.results = this.state.results.map((item) =>
-          item.id === saved.id ? saved : item,
-        );
+        this.saving = false;
+        this.notice = 'saved';
+        this.results = this.results.map((item) => (item.id === saved.id ? saved : item));
       });
     } catch (error) {
       runInAction(() => {
-        this.state.saving = false;
-        this.state.error = (error as Error).message;
+        this.saving = false;
+        this.error = (error as Error).message;
       });
     }
   }
 
   cancelActiveRequest(): void {
     this.trace.add('event', 'request cancelled');
-    this.state.activeRequestId = null;
-    this.state.loading = false;
+    this.searchAbort?.abort();
+    this.searchAbort = null;
+    this.activeRequestId = null;
+    this.loading = false;
   }
 
   resetOnNavigation(): void {
@@ -129,7 +170,7 @@ export function createMobxModel(): ModelAdapter {
       trace.reset();
       page.reset();
     },
-    getState: () => cloneState(page.state),
+    getState: () => cloneState(page.snapshot()),
     getTrace: () => trace.all(),
     setQuery: page.setQuery,
     loadList: page.loadList,

@@ -11,19 +11,24 @@ import type { ModelAdapter, UiState } from '../shared/types.js';
 
 type LoadOptions = Parameters<ModelAdapter['loadList']>[0];
 type SaveOptions = Parameters<ModelAdapter['saveDraft']>[0];
+type InFlight = { abort: (reason?: string) => void };
 
 export function createReduxToolkitModel(): ModelAdapter {
   const api = new FakeApi();
   const trace = new TraceLog();
+  let inFlightSearch: InFlight | undefined;
+
   const loadListThunk = createAsyncThunk(
     'entityPage/loadList',
-    (params: { query: string; requestId: string; delayMs?: number; fail?: boolean }) =>
-      api.search(params),
+    (
+      params: { query: string; requestId: string; delayMs?: number; fail?: boolean },
+      { signal },
+    ) => api.search({ ...params, signal }),
   );
   const saveDraftThunk = createAsyncThunk(
     'entityPage/saveDraft',
-    (params: { id: string; title: string; delayMs?: number }) =>
-      api.save(params.id, params.title, params.delayMs),
+    (params: { id: string; title: string; delayMs?: number }, { signal }) =>
+      api.save(params.id, params.title, params.delayMs, signal),
   );
   const slice = createSlice({
     name: 'entityPage',
@@ -62,6 +67,9 @@ export function createReduxToolkitModel(): ModelAdapter {
         })
         .addCase(loadListThunk.rejected, (state, action) => {
           state.loading = false;
+          if (action.meta.aborted) {
+            return;
+          }
           state.error = action.error.message ?? 'Search failed';
         })
         .addCase(saveDraftThunk.pending, (state) => {
@@ -77,6 +85,9 @@ export function createReduxToolkitModel(): ModelAdapter {
         })
         .addCase(saveDraftThunk.rejected, (state, action) => {
           state.saving = false;
+          if (action.meta.aborted) {
+            return;
+          }
           state.error = action.error.message ?? 'Save failed';
         });
     },
@@ -88,6 +99,8 @@ export function createReduxToolkitModel(): ModelAdapter {
   return {
     library: 'redux-toolkit',
     reset() {
+      inFlightSearch?.abort();
+      inFlightSearch = undefined;
       api.reset();
       trace.reset();
       store.dispatch(actions.reset());
@@ -100,9 +113,10 @@ export function createReduxToolkitModel(): ModelAdapter {
       trace.add('state', 'query updated', { query });
     },
     async loadList(options: LoadOptions = {}) {
+      inFlightSearch?.abort();
       const requestId = options.requestId ?? `redux-${Date.now()}`;
       trace.add('effect', 'search requested', { requestId });
-      const result = await store.dispatch(
+      const promise = store.dispatch(
         loadListThunk({
           query: store.getState().query,
           requestId,
@@ -110,6 +124,22 @@ export function createReduxToolkitModel(): ModelAdapter {
           fail: options.fail,
         }),
       );
+      inFlightSearch = promise;
+      const result = await promise;
+      if (inFlightSearch === promise) {
+        inFlightSearch = undefined;
+      }
+      if (result.meta.requestStatus === 'rejected' && result.meta.aborted) {
+        trace.add('guard', 'stale response ignored', { requestId, reason: 'aborted' });
+        return;
+      }
+      if (
+        result.meta.requestStatus === 'fulfilled' &&
+        store.getState().lastAppliedRequestId !== requestId
+      ) {
+        trace.add('guard', 'stale response ignored', { requestId });
+        return;
+      }
       trace.add('state', 'search settled', { requestId, status: result.meta.requestStatus });
     },
     selectEntity(id) {
@@ -133,14 +163,20 @@ export function createReduxToolkitModel(): ModelAdapter {
           delayMs: options.delayMs,
         }),
       );
-      trace.add('state', 'save settled', { status: result.meta.requestStatus });
+      if (!(result.meta.requestStatus === 'rejected' && result.meta.aborted)) {
+        trace.add('state', 'save settled', { status: result.meta.requestStatus });
+      }
     },
     cancelActiveRequest() {
       trace.add('event', 'request cancelled');
+      inFlightSearch?.abort();
+      inFlightSearch = undefined;
       store.dispatch(actions.requestCancelled());
     },
     resetOnNavigation() {
       trace.add('event', 'navigation reset');
+      inFlightSearch?.abort();
+      inFlightSearch = undefined;
       store.dispatch(actions.reset());
     },
   };

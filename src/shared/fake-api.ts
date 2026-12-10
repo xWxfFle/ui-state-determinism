@@ -6,7 +6,18 @@ export type SearchParams = {
   requestId: string;
   delayMs?: number;
   fail?: boolean;
+  signal?: AbortSignal;
 };
+
+export function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
+}
+
+export function abortError(): Error {
+  const error = new Error('Request aborted');
+  error.name = 'AbortError';
+  return error;
+}
 
 export class FakeApi {
   private entities = cloneEntities(seedEntities);
@@ -16,7 +27,7 @@ export class FakeApi {
   }
 
   async search(params: SearchParams): Promise<{ requestId: string; items: Entity[] }> {
-    await delay(params.delayMs ?? 0);
+    await delay(params.delayMs ?? 0, params.signal);
 
     if (params.fail) {
       throw new Error(`Search failed for request ${params.requestId}`);
@@ -30,8 +41,13 @@ export class FakeApi {
     return { requestId: params.requestId, items: cloneEntities(items) };
   }
 
-  async save(id: string, title: string, delayMs = 0): Promise<Entity> {
-    await delay(delayMs);
+  async save(
+    id: string,
+    title: string,
+    delayMs = 0,
+    signal?: AbortSignal,
+  ): Promise<Entity> {
+    await delay(delayMs, signal);
 
     if (title.toLowerCase().includes('error')) {
       throw new Error('Save failed');
@@ -52,6 +68,24 @@ export class FakeApi {
   }
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(abortError());
+  }
+
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortError());
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }

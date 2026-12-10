@@ -1,5 +1,5 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import { FakeApi } from '../shared/fake-api.js';
+import { FakeApi, isAbortError } from '../shared/fake-api.js';
 import { createInitialState } from '../shared/fixtures.js';
 import { TraceLog } from '../shared/trace.js';
 import type { ModelAdapter, UiState } from '../shared/types.js';
@@ -21,15 +21,24 @@ type ZustandPageState = UiState & {
 export function createZustandModel(): ModelAdapter {
   const api = new FakeApi();
   const trace = new TraceLog();
+  let searchAbort: AbortController | null = null;
+
   const store: StoreApi<ZustandPageState> = createStore<ZustandPageState>((set, get) => ({
     ...createInitialState(),
-    reset: () => set(createInitialState()),
+    reset: () => {
+      searchAbort?.abort();
+      searchAbort = null;
+      set(createInitialState());
+    },
     setQuery: (query) => {
       trace.add('event', 'queryChanged', { query });
       set({ query });
       trace.add('state', 'query updated', { query });
     },
     loadList: async (options = {}) => {
+      searchAbort?.abort();
+      const abort = new AbortController();
+      searchAbort = abort;
       const requestId = options.requestId ?? `zustand-${Date.now()}`;
       trace.add('effect', 'search requested', { requestId });
       set({ loading: true, error: null, activeRequestId: requestId });
@@ -40,6 +49,7 @@ export function createZustandModel(): ModelAdapter {
           requestId,
           delayMs: options.delayMs,
           fail: options.fail,
+          signal: abort.signal,
         });
         if (get().activeRequestId !== result.requestId) {
           trace.add('guard', 'stale response ignored', { requestId });
@@ -52,7 +62,16 @@ export function createZustandModel(): ModelAdapter {
         });
         trace.add('state', 'search result applied', { requestId });
       } catch (error) {
+        if (isAbortError(error)) {
+          trace.add('guard', 'stale response ignored', { requestId, reason: 'aborted' });
+          set({ loading: false });
+          return;
+        }
         set({ loading: false, error: (error as Error).message });
+      } finally {
+        if (searchAbort === abort) {
+          searchAbort = null;
+        }
       }
     },
     selectEntity: (id) => {
@@ -76,9 +95,7 @@ export function createZustandModel(): ModelAdapter {
         set({
           saving: false,
           notice: 'saved',
-          results: get().results.map((item) =>
-            item.id === saved.id ? saved : item,
-          ),
+          results: get().results.map((item) => (item.id === saved.id ? saved : item)),
         });
       } catch (error) {
         set({ saving: false, error: (error as Error).message });
@@ -86,6 +103,8 @@ export function createZustandModel(): ModelAdapter {
     },
     cancelActiveRequest: () => {
       trace.add('event', 'request cancelled');
+      searchAbort?.abort();
+      searchAbort = null;
       set({ activeRequestId: null, loading: false });
     },
     resetOnNavigation: () => {
